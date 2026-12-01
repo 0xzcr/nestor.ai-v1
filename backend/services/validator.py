@@ -1,4 +1,11 @@
+import re
+
 from backend.models.chunk import Chunk
+
+
+def normalize(text: str) -> str:
+    """Lowercase and collapse whitespace, so line breaks in the PDF text don't fail a real quote."""
+    return re.sub(r"\s+", " ", text).strip().lower()
 
 
 def validate_citations(response: dict, retrieved_chunks: list[Chunk]) -> tuple[bool, list[str]]:
@@ -14,8 +21,12 @@ def validate_citations(response: dict, retrieved_chunks: list[Chunk]) -> tuple[b
             issues.append(f"Claim '{claim[:50]}...' references non-existent chunk: {chunk_id}")
             continue
 
-        chunk_text = chunk_map[chunk_id].lower()
-        if quote.lower() not in chunk_text and quote[:15].lower() not in chunk_text:
+        # the whole quote must appear in the cited chunk: matching only its first few
+        # characters (or an empty quote) would let an invented claim pass as cited
+        if not normalize(quote):
+            issues.append(f"Claim '{claim[:50]}...' cites chunk {chunk_id} without a quote")
+            continue
+        if normalize(quote) not in normalize(chunk_map[chunk_id]):
             issues.append(f"Quote not found in chunk {chunk_id}: '{quote[:60]}...'")
 
     return len(issues) == 0, issues

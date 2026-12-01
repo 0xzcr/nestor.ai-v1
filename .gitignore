@@ -40,3 +40,6 @@ Thumbs.db
 *.log
 backend/backend.log
 frontend/frontend.log
+
+.venv/
+.pytest_cache/

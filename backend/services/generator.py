@@ -42,8 +42,6 @@ confidence meanings:
 - insufficient: chunks do not contain enough information to answer
 """.strip()
 
-settings = get_settings()
-
 
 def format_chunks_for_prompt(chunks: list[Chunk]) -> str:
     formatted = "SOURCE CHUNKS:\n\n"
@@ -71,50 +69,45 @@ async def call_cerebras_with_retry(
     max_retries: int = 3,
     temperature: int = 0,
 ) -> str:
-    """Call Cerebras API for generation with retry logic and error handling."""
+    """
+    Call the generation model with retries on rate limits.
+
+    Cerebras serves an OpenAI-compatible API (POST /v1/chat/completions, Llama/Qwen models),
+    so the same request works against a local Ollama or vLLM server via LLM_BASE_URL.
+    """
     settings = get_settings()
-    
-    if not settings.cerebras_api_key:
-        raise RuntimeError("CEREBRAS_API_KEY is not configured.")
-    
+    is_local = "localhost" in settings.llm_base_url or "127.0.0.1" in settings.llm_base_url
+    if not settings.cerebras_api_key and not is_local:
+        raise RuntimeError("CEREBRAS_API_KEY is not configured (or point LLM_BASE_URL at a local model).")
+
+    headers = {"Content-Type": "application/json"}
+    if settings.cerebras_api_key:
+        headers["Authorization"] = f"Bearer {settings.cerebras_api_key}"
+    body = {
+        "model": settings.llm_model,
+        "max_tokens": 2048,
+        "temperature": temperature,
+        "messages": [
+            {"role": "system", "content": system},
+            {"role": "user", "content": prompt},
+        ],
+    }
+    url = settings.llm_base_url.rstrip("/") + "/chat/completions"
+
     for attempt in range(max_retries):
-        try:
-            async with httpx.AsyncClient(timeout=60.0) as client:
-                response = await client.post(
-                    "https://api.cerebras.ai/v1/messages",
-                    headers={
-                        "Content-Type": "application/json",
-                        "Authorization": f"Bearer {settings.cerebras_api_key}",
-                    },
-                    json={
-                        "model": "claude-3.5-sonnet",
-                        "max_tokens": 2048,
-                        "temperature": temperature,
-                        "system": system,
-                        "messages": [
-                            {"role": "user", "content": prompt}
-                        ],
-                    },
-                )
-                response.raise_for_status()
-                payload = response.json()
-                
-                # Extract text from Cerebras response
-                if "content" not in payload or not payload["content"]:
-                    raise ValueError(f"Invalid Cerebras response: {payload}")
-                
-                return payload["content"][0]["text"]
-        except Exception as exc:
-            if "429" in str(exc) or "rate_limit" in str(exc).lower():
-                if attempt == max_retries - 1:
-                    raise RuntimeError(f"Cerebras rate limit exceeded after {max_retries} retries.") from exc
-                wait = (2**attempt) + random.uniform(0, 1)
-                await asyncio.sleep(wait)
-            elif "401" in str(exc) or "unauthorized" in str(exc).lower():
-                raise RuntimeError("Cerebras API key is invalid or expired.") from exc
-            else:
-                raise
-    raise RuntimeError("Max retries exceeded for Cerebras API call.")
+        async with httpx.AsyncClient(timeout=120.0) as client:
+            response = await client.post(url, headers=headers, json=body)
+        if response.status_code == 429 and attempt < max_retries - 1:
+            await asyncio.sleep((2**attempt) + random.uniform(0, 1))
+            continue
+        if response.status_code == 401:
+            raise RuntimeError("The generation API key is invalid or expired.")
+        response.raise_for_status()
+        choices = response.json().get("choices") or []
+        if not choices:
+            raise ValueError(f"Invalid generation response: {response.text[:200]}")
+        return choices[0]["message"]["content"]
+    raise RuntimeError(f"Generation rate limit exceeded after {max_retries} retries.")
 
 
 async def generate_answer(query: str, chunks: list[Chunk], gemini_call) -> dict:
