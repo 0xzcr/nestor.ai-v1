@@ -5,20 +5,21 @@ import redis.asyncio as redis
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
-from config import get_settings
-from routers import query as query_router
-from routers import upload as upload_router
-from services.embeddings import embed_texts, format_query_for_embedding
-from services.generator import call_cerebras_with_retry
-from services.qdrant_client import create_qdrant_client, ensure_collections
+from backend.config import get_settings
+from backend.routers import query as query_router
+from backend.routers import upload as upload_router
+from backend.services.embeddings import embed_texts, format_query_for_embedding
+from backend.services.generator import call_cerebras_with_retry
+from backend.services.qdrant_client import create_qdrant_client, ensure_collections
 
 settings = get_settings()
 
 # Validate required API keys at startup
 if not settings.google_api_key:
     raise RuntimeError("GOOGLE_API_KEY environment variable is required for embeddings.")
-if not settings.cerebras_api_key:
-    raise RuntimeError("CEREBRAS_API_KEY environment variable is required for generation.")
+local_llm = "localhost" in settings.llm_base_url or "127.0.0.1" in settings.llm_base_url
+if not settings.cerebras_api_key and not local_llm:
+    raise RuntimeError("CEREBRAS_API_KEY is required for generation, or set LLM_BASE_URL to a local model.")
 
 
 @asynccontextmanager

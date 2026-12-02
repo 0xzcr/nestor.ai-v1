@@ -23,13 +23,13 @@ Frontend (Next.js 14)
 Supabase Auth (JWT) → Next.js API Route
     ↓
 Backend (FastAPI + LlamaIndex)
-    ├─ Query Analyzer (Gemini 2.0 Flash) → decompose questions
+    ├─ Query Analyzer (LLM, OpenAI-compatible) → decompose questions
     ├─ Cache Layer 1 (Redis) → exact match cache
     ├─ Cache Layer 2 (Qdrant) → semantic similarity cache
     ├─ Parallel Fetcher (asyncio) → retrieve from 3 sources
     ├─ Reranker (BAAI/bge-reranker-v2-m3) → rank by relevance
-    ├─ Generator (Gemini 2.0 Flash) → synthesize answers
-    └─ Validator (pure Python) → verify citations
+    ├─ Generator (LLM: Cerebras, or a local model) → synthesize answers
+    └─ Validator (pure Python) → every quote must appear verbatim in its cited chunk
     ↓
 Vector Database (Qdrant)
     ├─ anatomy_preloaded (trusted sources)
@@ -44,6 +44,15 @@ File Storage (Supabase Storage)
 ```
 
 ---
+
+## 🧪 Tests and local generation
+
+```bash
+python3 -m venv .venv && .venv/bin/pip install -r backend/requirements.txt pytest pytest-asyncio
+.venv/bin/python -m pytest -q tests     # validator, generation request, JSON parsing; no services needed
+```
+
+Generation and query analysis call any OpenAI-compatible `/chat/completions` endpoint. Cerebras is the default (`CEREBRAS_API_KEY`, `LLM_MODEL=llama-3.3-70b`). To run on your own machine instead, set `LLM_BASE_URL=http://localhost:11434/v1` and `LLM_MODEL=qwen2.5:7b` for Ollama; no key is needed. Embeddings still use Gemini (`GOOGLE_API_KEY`).
 
 ## 🚀 Quick Start
 

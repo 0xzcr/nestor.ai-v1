@@ -30,7 +30,12 @@ class Settings(BaseSettings):
     query_cache_semantic_threshold: float = 0.92
     embedding_model: str = "models/embedding-001"
     embedding_dimensions: int = 768
-    cerebras_api_key: str = Field(alias="CEREBRAS_API_KEY")
+    cerebras_api_key: str = Field(default="", alias="CEREBRAS_API_KEY")
+
+    # Generation goes to any OpenAI-compatible /chat/completions endpoint: Cerebras by default,
+    # or a local model, e.g. LLM_BASE_URL=http://localhost:11434/v1 LLM_MODEL=qwen2.5:7b (Ollama)
+    llm_base_url: str = Field(default="https://api.cerebras.ai/v1", alias="LLM_BASE_URL")
+    llm_model: str = Field(default="llama-3.3-70b", alias="LLM_MODEL")
 
     @property
     def cors_origin_list(self) -> List[str]:
